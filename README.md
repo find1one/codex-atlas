@@ -1,5 +1,7 @@
 # Codex Atlas
 
+[GPL-3.0-only](LICENSE) · [商业授权与合作 / Commercial licensing](COMMERCIAL.md)
+
 一个非官方 Windows 桌面工具，把本地 Codex 对话按项目整理成可搜索的目录。左侧查看项目树和目标树，右侧阅读原始回复、表格、代码和数学公式。可从记录跳回 Codex 会话。
 
 ## 快速开始
@@ -34,6 +36,12 @@
 ## 开发
 
 运行 `node test.js` 测试临时数据、增量更新、归类和接口。退出桌面应用后运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1` 重新编译。加 `-Test` 编译 `dist/Smoke.exe`，运行它可用已配置的非空项目测试窗口吸附、分栏和公式渲染。
+
+## 授权
+
+Copyright © 2026 find1one
+
+本项目原创代码采用 [GNU GPL 第 3 版](LICENSE)（GPL-3.0-only），不提供任何担保。遵守 GPL 条款即可商用。如需不同条款，例如将本项目代码集成到闭源产品中分发，可[洽谈单独的付费商业许可](COMMERCIAL.md)。
 
 ## 第三方组件
 
