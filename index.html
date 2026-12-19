@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Codex Atlas · 会话地图</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--width:35%;--line:#505050;--muted:#aaa}
+body{margin:0;background:#181818;color:#f5f5f5;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;display:flex;flex-direction:column;height:100dvh}
+header,.bar,footer,#parts,.tools,#legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{padding:12px 20px;border-bottom:1px solid #313131;gap:16px}
+header b{font-size:16px}header span{margin-left:auto}
+button,input,select,a{font:inherit;color:inherit;border:1px solid #393939;border-radius:8px;background:#212121;padding:6px 10px;text-decoration:none;cursor:pointer;max-width:100%}
+input{cursor:text}#search{width:min(265px,100%)}button:hover,a:hover{background:#292929}
+button:disabled{opacity:.45}button.active,button.active:hover{background:#333;color:white}
+main{flex:1;min-height:0;display:grid;grid-template-columns:clamp(265px,var(--width),58%) 1px minmax(0,1fr)}
+aside{display:flex;flex-direction:column;min-height:0;min-width:0}
+#divider{background:#353535;position:relative;cursor:col-resize;touch-action:none}
+#divider:before{content:"";position:absolute;inset:0 -4px;z-index:1}
+#divider:hover,#divider:focus{background:#80adf5}
+nav,article{overflow:auto;scrollbar-width:thin;scrollbar-color:#484848 transparent}
+nav{flex:1;padding:8px 13px 22px}
+.tools,#legend{padding:10px 15px;font-size:12px;color:#bfbfbf}
+.tools{justify-content:space-between}#locate{color:#88bcff;background:none;border:0}
+#legend{border-top:1px solid #303030;gap:7px 14px}
+#legend span,nav button,summary,.now{display:flex;align-items:center;gap:6px}
+aside svg{width:16px;height:16px;flex:none}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:5px 0;scrollbar-width:thin}
+.katex-display>.katex{width:max-content;min-width:100%;font-size:1.06em}
+.katex{overflow-wrap:normal}
+nav button,summary{font:inherit;width:100%;text-align:left;border:0;background:none;padding:4px 6px 4px 2px;min-height:31px;cursor:pointer;overflow-wrap:anywhere;border-radius:6px}
+summary{font-weight:550;list-style:none}summary:hover{background:#252525}
+summary:before{content:"";width:6px;height:6px;border:solid #aaa;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 6px 0 3px;flex:none}
+details[open]>summary:before{transform:rotate(45deg)}
+nav details>div{margin-left:21px}
+nav details>div>*{position:relative}
+nav details>div>*:before{content:"";position:absolute;left:-12px;top:0;height:15px;width:11px;border:solid var(--line);border-width:0 0 1px 1px;pointer-events:none}
+nav details>div>*:not(:last-child):after{content:"";position:absolute;left:-12px;top:15px;bottom:0;border-left:1px solid var(--line);pointer-events:none}
+nav>details{margin-top:4px}
+.now{margin-left:auto;font-style:normal;font-size:12px;color:#80b5ff;white-space:nowrap}
+details[open]>summary .now:not(.direct){display:none}
+nav summary:has(>button){padding:0;gap:0}
+nav summary:has(>button):before{margin:0 9px 0 5px}
+nav summary>button{flex:1;min-width:0}
+nav details>div>section{padding-left:21px}
+#decision{padding:12px 16px;margin:14px 0 20px;border-left:2px solid #76aafa;background:#202833;border-radius:0 8px 8px 0;font-size:15px;line-height:1.8;overflow-wrap:anywhere}
+#decision small,#decision button{color:#a9cbff;font-size:12px}
+#decision button{padding:0;background:none;border:0}
+#decision summary{font-size:12px}
+#brief{margin:14px 0 20px;padding:12px 16px;background:#232323;border:1px solid #343434;border-radius:10px}
+#briefText{margin:5px 0 0;font-size:15px;line-height:1.8;overflow-wrap:anywhere}
+#briefLabel{color:#c2b4ff}
+.group-intro{margin:4px 6px 9px 22px;font-size:12px;line-height:1.65;color:#b8b8b8;overflow-wrap:anywhere}
+article{padding:20px clamp(16px,3vw,56px) 60px}
+#switcher{margin-bottom:18px;border-bottom:1px solid #333;padding-bottom:14px}
+#list{width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list small{margin-right:10px}
+#results{max-height:280px;overflow:auto;margin-top:8px}
+#results button{display:block;width:100%;text-align:left;border:0;background:none;overflow-wrap:anywhere}
+#results button:hover,#results button.active{background:#303030}
+small,.label,#status,#topic{color:var(--muted);font-size:12px}
+small{display:block}#topic{margin-bottom:6px}
+h2{font-size:19px;margin:6px 0 12px;overflow-wrap:anywhere}
+.bar,footer,#parts{margin:10px 0;font-size:13px}
+#parts button{overflow-wrap:anywhere}#open{margin-right:auto}
+pre{font:15px/1.8 system-ui,"Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 22px}
+#question{background:#282828;padding:14px 18px;border-radius:16px;margin-left:auto;width:fit-content;max-width:95%}
+mark{background:#674d1e;color:#ffe6a2}
+dialog{background:#202020;color:white;border:1px solid #414141;border-radius:15px;padding:20px;width:min(390px,95vw)}
+dialog::backdrop{background:#0008}dialog label{display:block;margin:12px 0}
+dialog input:not([type=checkbox]),dialog select{display:block;width:100%;margin-top:5px}
+dialog footer{justify-content:flex-end}dialog button:last-child{background:#eee;color:#191919}
+@media(max-width:760px){body{height:auto}main{display:block}aside{max-height:49dvh;border-bottom:1px solid #444}#divider{display:none}header{gap:6px;padding:10px}header span{margin:0}article{min-height:70vh}#legend{padding:6px 12px}nav button,summary{min-height:36px}}
+:is(#answer,#outcome){font-size:15px;line-height:1.85;overflow-wrap:anywhere}
+:is(#answer,#outcome) :is(h1,h2,h3,h4){font-weight:600;line-height:1.5;margin:1.3em 0 .55em}
+:is(#answer,#outcome) h1{font-size:1.38em}:is(#answer,#outcome) h2{font-size:1.22em}:is(#answer,#outcome) h3{font-size:1.1em}
+:is(#answer,#outcome) :is(p,ul,ol){margin:.65em 0}:is(#answer,#outcome) :is(ul,ol){padding-left:1.6em}
+:is(#answer,#outcome) hr{border:0;border-top:1px solid #383838;margin:22px 0}
+:is(#answer,#outcome) blockquote{border-left:3px solid #666;margin:1em 0;padding-left:14px;color:#ccc}
+:is(#answer,#outcome) a{color:#91c1ff;background:none;border:none;padding:0;text-decoration:underline}
+:is(#answer,#outcome) code{font: .91em/1.6 Consolas,monospace;background:#303030;border-radius:5px;padding:2px 5px}
+:is(#answer,#outcome) pre{overflow:auto;white-space:pre;background:#101010;padding:16px;border-radius:10px}
+:is(#answer,#outcome) pre code{background:transparent;padding:0}
+.table-wrap{overflow-x:auto;margin:16px 0 22px}
+:is(#answer,#outcome) table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.6}
+:is(#answer,#outcome) th,:is(#answer,#outcome) td{text-align:left;vertical-align:top;border-bottom:1px solid #373737;padding:10px;min-width:6em;word-break:normal}
+:is(#answer,#outcome) th{font-weight:600;background:#232323}:is(#answer,#outcome) tbody tr:hover{background:#212121}
+#evidence{font-size:12px;color:#adbdce;overflow-wrap:anywhere}
+#switcher{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;padding-bottom:8px;margin-bottom:10px}
+#list{width:auto;font-size:12px;background:none;border:0;color:#aaa}
+#results{width:100%}#context{border-top:1px solid #383838;padding-top:9px;margin-top:18px}
+#context summary:before{margin-right:10px}
+#parts:empty,#evidence:empty{display:none}#answerLabel{display:block;margin-top:16px;color:#bbb}
+#outcome blockquote{font-size:13px;color:#aaa}
+.modes{display:flex;align-items:center;gap:4px;padding:0 12px 8px;border-bottom:1px solid #333;flex-wrap:wrap}
+.modes button{padding:5px 9px;background:transparent;border:0;color:#bbb;font-size:13px}
+.modes button[aria-pressed=true]{background:#333;color:white}
+#manageGoal{margin-left:auto;color:#89bdff}
+#audit{padding:5px 15px;font-size:12px;color:#999}
+.goal-note{margin:3px 4px 14px;font-size:13px;color:#c1c1c1}
+#goalDialog{width:min(520px,96vw);max-height:92dvh;overflow:auto}
+#goalDialog textarea{width:100%;display:block;background:#181818;color:inherit;border:1px solid #444;border-radius:8px;padding:8px;font:inherit;resize:vertical}
+#goalReset{margin-right:auto}
+#tree summary{overflow-wrap:anywhere}
+#tree summary:not(:has(button)){color:#ddd}
+#tree details>div{margin-left:18px}
+#tree button.active{color:#fff;background:#343434}
+#tree button{line-height:1.45}
+#tree details>div>section{padding-left:18px}
+#parts{max-height:200px;overflow:auto}
+#parts summary{cursor:pointer;color:var(--muted);padding:6px 0}
+#parts details div{display:flex;flex-wrap:wrap;gap:6px}
+#goalSource,#move{width:100%}
+#briefLabel{display:block}
+#switcher{gap:6px}
+#closeMap,#toggleTree{display:none}
+.desktop #closeMap{display:block;font-size:20px;padding:0 8px;background:transparent;border:none}
+.desktop #closeMap:hover{background:#963636}
+.desktop #toggleTree{display:block;font-size:12px;padding:5px 8px}
+.desktop.reading main{grid-template-columns:minmax(0,1fr)}
+.desktop.reading aside,.desktop.reading #divider{display:none}
+@media(max-width:760px){
+ body.desktop{height:100dvh;overflow:hidden}
+ .desktop header{padding:6px 10px;gap:5px}
+ .desktop header b{display:none}
+ .desktop #search{flex:1;min-width:0;padding:4px 8px}
+ .desktop #status{order:3;width:100%;font-size:11px}
+ .desktop main{display:grid;grid-template-columns:clamp(min(140px,42%),var(--width),min(58%,100% - 170px)) 1px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ .desktop #divider{display:block}
+ .desktop aside{max-height:none;border:0;overflow:auto}
+ .desktop article{min-height:0;padding:12px 10px 36px;overflow-wrap:anywhere}
+ .desktop .tools,.desktop #legend,.desktop #audit{padding:4px 7px;gap:4px}
+ .desktop #locate{padding:2px 0}
+ .desktop .modes{padding:0 5px 4px;gap:2px}
+ .desktop .modes button{padding:4px;font-size:12px}
+ .desktop #legend,.desktop #audit{font-size:11px}
+ .desktop nav{min-height:90px;padding:4px 6px 12px;font-size:13px}
+ .desktop nav button,.desktop nav summary{min-height:30px}
+ .desktop nav button{padding-right:1px;gap:4px}
+ .desktop nav .now{font-size:0;gap:0}
+ .desktop nav summary:before{flex:none;margin-right:3px}
+ .desktop #tree details>div,.desktop #tree details>div>section{margin-left:11px;padding-left:0}
+}
+</style>
+<header><b>Codex Atlas</b><input id="search" type="search" placeholder="搜索全部提问和回复" aria-label="搜索全部提问和回复"><span id="status">读取本地记录中…</span>
+<button id="toggleTree">收起目录</button><button id="closeMap" aria-label="关闭地图" title="关闭地图">×</button></header>
+<main>
+<aside><div class="tools">项目地图<button id="locate">→ 回到当前进度</button></div>
+<div class="modes"><button id="fullMode">完整树</button><button id="goalMode">目标树</button><button id="manageGoal" disabled>编辑目标树</button></div>
+<nav id="tree"></nav><small id="audit" title="包含原生记录和 Codex CLI 补审，可从全部对话查看对应来源。"></small><div id="legend"></div></aside>
+<div id="divider" role="separator" aria-label="调整左栏宽度" aria-orientation="vertical" tabindex="0"></div>
+<article id="view"><div id="switcher"><div id="topic"></div><button id="list" aria-expanded="false" aria-controls="results"></button><div id="results" hidden></div></div>
+<section id="overview"><div id="crumb" class="label"></div><h2 id="title"></h2><div id="brief" hidden><small id="briefLabel"></small><p id="briefText"></p></div></section>
+<section id="content"><div id="decision" hidden></div>
+<div id="outcome"></div><b id="answerLabel"></b><div id="answer"></div><div id="evidence"></div><div id="parts"></div><details id="context"><summary>查看原始提问与会话</summary><div id="meta" class="label"></div><pre id="question"></pre><div class="bar"><a id="open">在 Codex 打开会话 ↗</a><button id="prev">上一轮</button><button id="next">下一轮</button></div>
+<footer><label>成果归类 <select style="width:min(280px,70vw)" id="assign"></select></label><button id="edit">编辑节点</button></footer>
+</details></section></article></main>
+<dialog id="editor"><form id="form"><b>编辑项目节点</b>
+<label>名称<input id="rename" required maxlength="80"></label>
+<label>状态<select id="state"></select></label>
+<label>移至<select id="move"></select></label>
+<label><input type="checkbox" id="current"> 设为当前进度</label>
+<footer><button type="button" id="cancel">取消</button><button>保存</button></footer></form></dialog>
+<dialog id="goalDialog"><form id="goalForm"><b>编辑目标树</b>
+<label>完整树中的来源<select id="goalSource"></select></label>
+<small id="goalRule"></small>
+<label><input type="checkbox" id="includeGoal"> 在目标树中保留</label>
+<label>显示名称<input id="goalName" maxlength="100"></label>
+<label>所属阶段（用 &gt; 分隔层级）<input id="goalSection" list="sections" required maxlength="100"><datalist id="sections"></datalist></label>
+<label>阶段内排序（小数值在前）<input id="goalOrder" type="number" min="0" max="9999" required></label>
+<label>摘要<textarea rows="4" id="goalText"></textarea></label>
+<small>仅影响本浏览器的目标树。修改摘要后将保留手写版本。</small>
+<footer><button type="button" id="goalReset">恢复自动选择</button><button type="button" id="goalCancel">取消</button><button>保存</button></footer></form></dialog>
+<script src="vendor/markdown-it.min.js"></script><script src="vendor/katex/katex.min.js"></script><script src="app.js"></script></html>

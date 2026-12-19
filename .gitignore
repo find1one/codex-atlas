@@ -1,0 +1,7 @@
+.atlas/
+*.log
+
+dist/
+project.json
+fixture-*/
+.env*

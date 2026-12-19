@@ -1,0 +1,81 @@
+{
+  "type": "object",
+  "properties": {
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "i": {
+            "type": "integer"
+          },
+          "goals": {
+            "type":"array",
+            "items":{
+              "type":"object",
+              "properties":{
+                "entry":{"type":"integer"},
+                "section":{"type":"string"},
+                "goalLabel":{"type":"string"},
+                "goalSummary":{"type":"string"}
+              },
+              "required":["entry","section","goalLabel","goalSummary"],
+              "additionalProperties":false
+            }
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "已完成",
+                    "待完成",
+                    "待优化",
+                    "已讨论"
+                  ]
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "main": {
+                  "type": "boolean"
+                },
+                "part": {
+                  "type": "integer"
+                },
+                "decision": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "state",
+                "summary",
+                "main",
+                "part",
+                "decision"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "i",
+          "entries",
+          "goals"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "turns"
+  ],
+  "additionalProperties": false
+}
