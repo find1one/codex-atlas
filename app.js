@@ -193,7 +193,64 @@ function goalPath(value,known=[]){
  const matches=known.filter(x=>x.endsWith(' > '+path));
  return matches.length===1?matches[0]:path;
 }
-function start(){
+async function projectMenu($){
+ const picker=$('projectPicker'),dialog=$('projectDialog');
+ let active,primary,projects;
+ function populate(){
+  const names=new Set(),duplicates=new Set();
+  for(const p of projects){if(names.has(p.name))duplicates.add(p.name);names.add(p.name)}
+  picker.replaceChildren();
+  for(const p of projects){
+   const option=new Option((duplicates.has(p.name)?p.root:p.name)+' · '+p.count,p.id);
+   option.title=p.root;picker.add(option);
+  }
+  picker.value=active.id;picker.title=active.root;
+  document.title=active.name+' · Codex Atlas';
+  $('projectSettings').title=active.auto?'自动补审已开启':'自动补审已关闭';
+  picker.disabled=$('projectSettings').disabled=false;
+ }
+ async function refresh(){
+  const response=await fetch('/projects');
+  if(!response.ok)throw Error('无法读取 Codex 项目');
+  const list=await response.json();
+  const requested=active?.id||new URLSearchParams(location.search).get('project')||localStorage.getItem('atlas.active');
+  primary=list.primary;projects=list.projects;
+  active=projects.find(p=>p.id===requested)||projects.find(p=>p.id===primary);
+  localStorage.setItem('atlas.active',active.id);
+  history.replaceState(null,'','/?project='+active.id+location.hash);
+  populate();
+ }
+ async function load(){
+  $('refreshProjects').disabled=true;
+  try{await refresh();return true}
+  catch{ $('status').textContent='无法读取项目，请检查 Codex 数据目录后点击 ↻';return false }
+  finally{$('refreshProjects').disabled=false}
+ }
+ $('refreshProjects').onclick=()=>location.reload();
+ if(!await load())return;
+ $('refreshProjects').onclick=load;
+ picker.onchange=()=>location.replace('/?project='+picker.value);
+ $('projectSettings').onclick=()=>{
+  $('projectName').value=active.name;$('projectRoot').textContent=active.root;
+  $('projectGoal').value=active.goal;$('projectAuto').checked=active.auto;
+  $('projectError').textContent='';dialog.showModal();
+ };
+ $('projectCancel').onclick=()=>dialog.close();
+ $('projectForm').onsubmit=async e=>{
+  e.preventDefault();
+  const next={name:$('projectName').value.trim(),goal:$('projectGoal').value.trim(),auto:$('projectAuto').checked};
+  if(!next.name||!next.goal){$('projectError').textContent='请填写名称和目标';return}
+  $('projectSave').disabled=true;
+  try{
+   const response=await fetch('/settings?project='+active.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)});
+   if(!response.ok)throw Error();
+   Object.assign(active,next);populate();dialog.close();
+  }catch{$('projectError').textContent='保存失败，请检查本地服务后重试'}
+  finally{$('projectSave').disabled=false}
+ };
+ return {id:active.id,primary};
+}
+async function start(){
  const date=value=>new Date(value).toLocaleString('zh-CN',{hour12:false});
  const $=id=>document.getElementById(id);
  if(window.chrome?.webview){
@@ -204,9 +261,18 @@ function start(){
    $('toggleTree').textContent=hidden?'显示目录':'收起目录';
   };
  }
- const prefs=JSON.parse(localStorage.getItem('atlas.semantic.v1')||'{}');
+ const workspace=await projectMenu($);
+ if(!workspace)return;
+ const suffix='?project='+workspace.id;
+ const legacy='atlas.semantic.v1',key=legacy+'.'+workspace.id;
+ if(workspace.id===workspace.primary&&!localStorage.getItem(legacy+'.owner')){
+  const old=localStorage.getItem(legacy);
+  if(old&&!localStorage.getItem(key))localStorage.setItem(key,old);
+  localStorage.setItem(legacy+'.owner',workspace.id);
+ }
+ const prefs=JSON.parse(localStorage.getItem(key)||'{}');
  const edits=prefs.edits??={},overrides=prefs.goalEdits??={},assign=prefs.assign??={};
- const save=()=>localStorage.setItem('atlas.semantic.v1',JSON.stringify(prefs));
+ const save=()=>localStorage.setItem(key,JSON.stringify(prefs));
  const closed=new Set(prefs.closed||[]);
  const markdown=markdownView();
  let nodes=new Map(),all=[],byKey=new Map(),data,focus=null,selected='',part=0,origin=null,mode=prefs.mode||'full',current=null,progress=null,first=true;
@@ -240,7 +306,7 @@ function start(){
   $('audit').title='原生指 Codex 最终回复中的结构化记录，补录指 Codex CLI 审阅记录。';
   $('status').textContent=data.items.length+' 个会话 · '+(data.errors.length?'读取失败 '+data.errors.join(', '):data.sync?.failed?'补录失败 '+data.sync.failed+' 轮':data.sync?.running?'Codex 正在审阅':data.sync?.waiting?(data.sync.auto?'待补录 ':'已暂停补录 ')+data.sync.waiting+' 轮':'监听中');
   if(data.sync?.failed)button($('status'),'重试',async()=>{
-   const res=await fetch('/retry',{method:'POST'});
+   const res=await fetch('/retry'+suffix,{method:'POST'});
    if(!res.ok)$('status').textContent='重试未成功，请检查本地服务';
   });
  }
@@ -535,7 +601,7 @@ function start(){
    el.replaceChildren(m.a.slice(0,src.start),mark,m.a.slice(src.end));
   }
  }
- const stream=new EventSource('/events');
+ const stream=new EventSource('/events'+suffix);
  stream.onerror=()=>{$('status').textContent='连接中断，正在重连'};
  stream.addEventListener('unavailable',()=>{$('status').textContent='本地索引暂不可用，正在重试'});
  stream.onmessage=event=>{

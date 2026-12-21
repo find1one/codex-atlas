@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {zstdDecompressSync}=require('node:zlib');
 const config=require('./config');
 const {home,root:project}=config;
-const norm=s=>path.resolve(s.replace(/^\\\\\?\\/,'')).toLowerCase();
+const {registry,context,contains,norm}=require('./projects');
 function parse(text){
   const rows=[];
   for(const line of text.split('\n')){
@@ -24,9 +24,9 @@ function parse(text){
   }
   return rows;
 }
-function indexer(base,root){
+function indexer(base,root,settings=config){
   const cache=new Map();
-  const folder=path.resolve(root,config.reportFolder||'.');
+  const folder=path.resolve(root,settings.reportFolder||'.');
   function scan(){
     const db=new DatabaseSync(path.join(base,'state_5.sqlite'),{readOnly:true});
     let threads;
@@ -35,9 +35,10 @@ function indexer(base,root){
     }finally{db.close()}
     const items=[],errors=[];
     for(const t of threads){
-      const cwd=norm(t.cwd||'.');
-      if((cwd!==norm(root)&&!cwd.startsWith(norm(root)+path.sep))||
-        /subagent/i.test(t.source)||config.exclude.includes(t.id)||!/^[a-f0-9-]{36}$/i.test(t.id))continue;
+      if(!t.cwd)continue;
+      const cwd=norm(t.cwd);
+      if((settings.recursive===false?cwd!==norm(root):!contains(root,cwd))||
+        /subagent/i.test(t.source)||settings.exclude.includes(t.id)||!/^[a-f0-9-]{36}$/i.test(t.id))continue;
       try{
         let file=norm(t.rollout_path);
         if(!['sessions','archived_sessions'].some(d=>file.startsWith(norm(path.join(base,d))+path.sep)))throw Error('path');
@@ -71,7 +72,7 @@ function indexer(base,root){
     return {items,errors,reports};
   }
   scan.base=base;
-  scan.folder=folder;
+  scan.folder=settings.reportFolder?folder:null;
   return scan;
 }
 function monitor({base,folder},notify,fail){
@@ -103,15 +104,20 @@ function monitor({base,folder},notify,fail){
   }catch(err){stop();throw err}
   return stop;
 }
-function serve(scan,port,live=false){
-  const updates=live?require('./sync').queue(()=>publish()):null;
+function channel(scan,options,release){
+  const updates=options?require('./sync').queue(()=>clients.size?publish():idle(),options):null;
   let current='',version=0;
+  updates?.configure(options.project.auto,false);
   const clients=new Set();
   let stop,lastSent='',retry;
   function disconnect(){
     stop?.();stop=null;clearTimeout(retry);
     for(const client of clients)client.end();
     clients.clear();lastSent='';
+  }
+  function idle(){
+    updates?.configure(options.project.auto,false);
+    if(!updates?.running)release();
   }
   function snapshot(){
     const data=scan();
@@ -129,36 +135,87 @@ function serve(scan,port,live=false){
     }
     lastSent=current;
   }
-  const app=http.createServer((req,res)=>{
+  return {
+    events(res){
+      if(!stop)stop=monitor(scan,()=>publish(),()=>{disconnect();idle()});
+      clients.add(res);
+      updates?.configure(options.project.auto,true);
+      res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
+      res.on('close',()=>{
+        if(clients.delete(res)&&!clients.size){disconnect();idle()}
+      });
+      publish(res);
+    },
+    api(req,res){
+      snapshot();
+      const tag='"'+process.pid+'-'+(options?.project.id||'local')+'-'+version+'"';
+      res.setHeader('ETag',tag);
+      if(req.headers['if-none-match']===tag){res.writeHead(304);return res.end()}
+      res.setHeader('Content-Type','application/json; charset=utf-8');res.end(current);
+    },
+    retry(){updates?.retry()},
+    refresh(){
+      updates.configure(options.project.auto,clients.size>0);
+      if(clients.size)publish();
+    },
+    close(){disconnect();updates?.close()}
+  };
+}
+function serve(scan,port,live=false,settings=config,storage){
+  const projects=live?registry(settings,storage):null;
+  const channels=new Map();
+  function open(id){
+    if(channels.has(id))return channels.get(id);
+    const entry=projects?.get(id);
+    const source=entry?indexer(settings.home,entry.settings.root,entry.settings):scan;
+    const ch=channel(source,entry?context(entry):null,()=>{
+      if(channels.get(id)===ch){channels.delete(id);ch.close()}
+    });
+    channels.set(id,ch);
+    return ch;
+  }
+  function json(res,value){
+    res.setHeader('Content-Type','application/json; charset=utf-8');
+    res.end(JSON.stringify(value));
+  }
+  const app=http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     const host='127.0.0.1:'+app.address().port;
-    if(updates&&req.method==='POST'&&req.url==='/retry'&&req.headers.host===host&&
-       req.headers.origin==='http://'+host&&req.headers['sec-fetch-site']==='same-origin'){
-      updates.retry();res.writeHead(204);return res.end();
-    }
-    if(req.method!=='GET'||req.headers.host!==host||
-      (req.headers.origin&&req.headers.origin!=='http://'+host)||
-      ['cross-site','same-site'].includes(req.headers['sec-fetch-site'])){
+    const post=req.method==='POST'&&projects&&req.headers.origin==='http://'+host&&req.headers['sec-fetch-site']==='same-origin';
+    if((req.method!=='GET'&&!post)||req.headers.host!==host||
+       (req.headers.origin&&req.headers.origin!=='http://'+host)||
+       ['cross-site','same-site'].includes(req.headers['sec-fetch-site'])){
       res.writeHead(403);return res.end();
     }
     try{
-      if(req.url==='/events'){
-        if(!stop)stop=monitor(scan,()=>publish(),disconnect);
-        res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8'});
-        clients.add(res);
-        res.on('close',()=>{if(clients.delete(res)&&!clients.size)disconnect()});
-        publish(res);
-        return;
+      const {pathname,searchParams}=new URL(req.url,'http://'+host);
+      if(!post&&projects&&pathname==='/projects')return json(res,projects.discover());
+      const id=searchParams.get('project')??projects?.primary;
+      if(post||pathname==='/events'||pathname==='/api'){
+        if(projects&&!projects.get(id))projects.discover();
+        if(projects&&!projects.get(id)){res.writeHead(404);return res.end()}
+        if(post){
+          if(pathname==='/retry'){channels.get(id)?.retry();res.writeHead(204);return res.end()}
+          if(pathname!=='/settings'){res.writeHead(404);return res.end()}
+          let body='';
+          req.setEncoding('utf8');
+          for await(const chunk of req){
+            body+=chunk;
+            if(body.length>32000){res.writeHead(413);return res.end()}
+          }
+          let ok=false;
+          try{ok=projects.update(id,JSON.parse(body))}catch(err){if(!(err instanceof SyntaxError||err instanceof TypeError))throw err}
+          if(!ok){res.writeHead(400);return res.end()}
+          channels.get(id)?.refresh();
+          res.writeHead(204);return res.end();
+        }
+        const ch=open(id);
+        if(pathname==='/events')return ch.events(res);
+        return ch.api(req,res);
       }
-      if(req.url==='/api'){
-        snapshot();
-        const tag='"'+process.pid+'-'+version+'"';
-        res.setHeader('ETag',tag);
-        if(req.headers['if-none-match']===tag){res.writeHead(304);return res.end()}
-        res.setHeader('Content-Type','application/json; charset=utf-8');return res.end(current);
-      }
+      if(pathname==='/')req.url='/';
       const font=req.url.match(/^\/vendor\/katex\/fonts\/KaTeX_[A-Za-z0-9-]+\.(woff2?|ttf)$/);
       if(!font&&!['/','/app.js','/vendor/markdown-it.min.js','/vendor/katex/katex.min.js','/vendor/katex/katex.min.css'].includes(req.url)){res.writeHead(404);return res.end()}
       const type=req.url==='/'?'text/html':req.url.endsWith('.css')?'text/css':'text/javascript';
@@ -166,7 +223,7 @@ function serve(scan,port,live=false){
       res.end(fs.readFileSync(path.join(__dirname,req.url==='/'?'index.html':req.url.slice(1))));
     }catch(e){console.error(e.message);res.writeHead(503);res.end()}
   });
-  app.on('close',()=>{disconnect();updates?.close()});
+  app.on('close',()=>{for(const ch of channels.values())ch.close()});
   return app.listen(port,'127.0.0.1');
 }
 if(require.main===module){

@@ -140,9 +140,33 @@ dialog footer{justify-content:flex-end}dialog button:last-child{background:#eee;
  .desktop nav summary:before{flex:none;margin-right:3px}
  .desktop #tree details>div,.desktop #tree details>div>section{margin-left:11px;padding-left:0}
 }
+#workspace{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
+#workspace select{flex:1;min-width:0;font-weight:600;text-overflow:ellipsis}
+#workspace button{white-space:nowrap;color:#b4d1f5}
+#workspace>*{font-size:13px;padding:5px 8px}
+#projectDialog{width:min(440px,95vw);max-height:94dvh;overflow:auto}
+#projectDialog textarea{width:100%;resize:vertical;background:#181818;color:inherit;border:1px solid #444;border-radius:8px;padding:8px;font:inherit}
+#projectRoot{overflow-wrap:anywhere;margin-top:6px}
+#projectError{color:#ffafa6}
+#workspace #closeMap{font-size:19px;padding:0 7px}
+@media(min-width:761px){#workspace{width:min(44%,490px)}}
 </style>
-<header><b>Codex Atlas</b><input id="search" type="search" placeholder="搜索全部提问和回复" aria-label="搜索全部提问和回复"><span id="status">读取本地记录中…</span>
-<button id="toggleTree">收起目录</button><button id="closeMap" aria-label="关闭地图" title="关闭地图">×</button></header>
+<header><div id="workspace">
+<select id="projectPicker" aria-label="切换项目" disabled><option>读取项目…</option></select>
+<button id="refreshProjects" title="重新扫描 Codex 会话目录" aria-label="刷新项目">↻</button>
+<button id="projectSettings" disabled>项目设置</button>
+<button id="closeMap" aria-label="关闭地图" title="关闭地图">×</button></div>
+<input id="search" type="search" placeholder="搜索全部提问和回复" aria-label="搜索全部提问和回复"><span id="status">读取本地记录中…</span>
+<button id="toggleTree">收起目录</button></header>
+<dialog id="projectDialog"><form id="projectForm">
+<b>项目设置</b><small id="projectRoot"></small>
+<label>项目名称<input id="projectName" required maxlength="80"></label>
+<label>项目目标<textarea id="projectGoal" rows="5" required maxlength="4000"></textarea></label>
+<label><input id="projectAuto" type="checkbox"> 自动补审未归类的对话</label>
+<small>开启后，会通过 Codex CLI 将本项目的历史和新增对话、相关上下文及目标发送给模型，消耗额度。关闭后不再启动新批次。修改目标不会重写已归类的记录。</small>
+<small id="projectError" role="alert"></small>
+<footer><button id="projectCancel" type="button">取消</button><button id="projectSave">保存</button></footer>
+</form></dialog>
 <main>
 <aside><div class="tools">项目地图<button id="locate">→ 回到当前进度</button></div>
 <div class="modes"><button id="fullMode">完整树</button><button id="goalMode">目标树</button><button id="manageGoal" disabled>编辑目标树</button></div>

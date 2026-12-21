@@ -1,6 +1,5 @@
 'use strict';
-const review=require('./review');
-const project=require('./config');
+
 const statuses=['已完成','待完成','待优化','已讨论'];
 function inline(m){
  const lines=m.a.trim().split(/\r?\n/),entries=[],quotes=new Map();
@@ -36,11 +35,12 @@ function align(item,db,paths=[]){
  return {...item,entries:item.entries.map(e=>e.originalPath?e:{...e,path:canonical(e.path)}),
   quotes:Object.fromEntries(Object.entries(item.quotes||{}).map(([k,v])=>[canonical(k),v]))};
 }
-function queue(onChange,{db=review.load(),execute=review.run,auto=project.auto,delay=3500}={}){
+function queue(onChange,{review=require('./review'),project=require('./config'),catalog=require('./outline.json'),
+ outline=require('./outline'),db=review.load(),execute=review.run,auto=project.auto,delay=3500}={}){
  const waiting=new Map(),failed=new Set();
- let timer,running=false,closed=false,latest=[];
+ let active=true,timer,running=false,closed=false,latest=[];
  function schedule(){
-  if(!auto||closed||running||timer||!waiting.size)return;
+  if(!active||!auto||closed||running||timer||!waiting.size)return;
   timer=setTimeout(async()=>{
    timer=null;
    const batch=review.chunk([...waiting.values()]);
@@ -55,7 +55,7 @@ function queue(onChange,{db=review.load(),execute=review.run,auto=project.auto,d
     for(const m of batch)failed.add(m.key);
    }finally{
     running=false;
-    if(!closed){onChange();schedule()}
+    if(!closed)onChange();
    }
   },delay);
  }
@@ -67,17 +67,22 @@ function queue(onChange,{db=review.load(),execute=review.run,auto=project.auto,d
   for(const m of latest){
    const group=map.get(m.thread),r=group[m.k];
    const native=inline(m);
-   const item=require('./outline').project(native?align(native,{},known):db.entries[m.key],m.key);
+   const item=outline.project(native?align(native,{},known):db.entries[m.key],m.key);
    if(item)for(const e of item.entries)if(!known.includes(e.path))known.push(e.path);
    m.review=item;
    r.digest=m.key;r.review=item||null;
    if(!item&&!failed.has(m.key)&&(r.a||m.k<group.length-1||r.finished))waiting.set(m.key,m);
   }
   schedule();
-  const {goalSections,goalDefaults}=require('./outline.json');
+  const {goalSections,goalDefaults}=catalog;
   data.sync={auto,running,failed:failed.size,waiting:waiting.size,goal:project.goal,goalSections,goalDefaults};
   return data;
  }
- return {attach,close(){closed=true;clearTimeout(timer)},retry(){failed.clear();onChange()}};
+ function configure(enabled,visible){
+  active=visible;auto=enabled;
+  if(!active||!auto){clearTimeout(timer);timer=null}
+  else schedule();
+ }
+ return {attach,configure,get running(){return running},close(){closed=true;clearTimeout(timer)},retry(){failed.clear();onChange()}};
 }
 module.exports={queue,inline,align};
