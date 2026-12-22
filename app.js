@@ -195,16 +195,22 @@ function goalPath(value,known=[]){
 }
 async function projectMenu($){
  const picker=$('projectPicker'),dialog=$('projectDialog');
- let active,primary,projects;
+ let active,legacyId,projects;
  function populate(){
   const names=new Set(),duplicates=new Set();
   for(const p of projects){if(names.has(p.name))duplicates.add(p.name);names.add(p.name)}
   picker.replaceChildren();
-  for(const p of projects){
-   const option=new Option((duplicates.has(p.name)?p.root:p.name)+' · '+p.count,p.id);
-   option.title=p.root;picker.add(option);
+  for(const cloud of [false,true]){
+   const group=document.createElement('optgroup');
+   group.label=cloud?'侧栏缓存 · 仅本地会话':'Codex 项目';
+   for(const p of projects.filter(p=>p.cloud===cloud)){
+    const label=duplicates.has(p.name)?p.name+' · '+(p.root||'云端'):p.name;
+    const option=new Option(label+' · '+p.count,p.id);
+    option.title=p.roots.join(' · ')||'仅有侧栏元数据';group.append(option);
+   }
+   if(group.childElementCount)picker.append(group);
   }
-  picker.value=active.id;picker.title=active.root;
+  picker.value=active.id;picker.title=active.roots.join(' · ')||active.name;
   document.title=active.name+' · Codex Atlas';
   $('projectSettings').title=active.auto?'自动补审已开启':'自动补审已关闭';
   picker.disabled=$('projectSettings').disabled=false;
@@ -214,15 +220,24 @@ async function projectMenu($){
   if(!response.ok)throw Error('无法读取 Codex 项目');
   const list=await response.json();
   const requested=active?.id||new URLSearchParams(location.search).get('project')||localStorage.getItem('atlas.active');
-  primary=list.primary;projects=list.projects;
-  active=projects.find(p=>p.id===requested)||projects.find(p=>p.id===primary);
+  legacyId=list.legacy;projects=list.projects;
+  if(!projects.length){
+   if(active){location.replace('/');return false}
+   picker.replaceChildren(new Option('暂无 Codex 项目'));
+   picker.disabled=$('projectSettings').disabled=true;
+   $('status').textContent='请先在 Codex 中创建项目，再点击 ↻';
+   return false;
+  }
+  const selected=projects.find(p=>p.id===requested)||projects.find(p=>p.id===list.primary);
+  if(active&&selected.id!==active.id){location.replace('/?project='+selected.id);return false}
+  active=selected;
   localStorage.setItem('atlas.active',active.id);
   history.replaceState(null,'','/?project='+active.id+location.hash);
-  populate();
+  populate();return true;
  }
  async function load(){
   $('refreshProjects').disabled=true;
-  try{await refresh();return true}
+  try{return await refresh()}
   catch{ $('status').textContent='无法读取项目，请检查 Codex 数据目录后点击 ↻';return false }
   finally{$('refreshProjects').disabled=false}
  }
@@ -231,7 +246,7 @@ async function projectMenu($){
  $('refreshProjects').onclick=load;
  picker.onchange=()=>location.replace('/?project='+picker.value);
  $('projectSettings').onclick=()=>{
-  $('projectName').value=active.name;$('projectRoot').textContent=active.root;
+  $('projectName').value=active.name;$('projectRoot').textContent=active.roots.join(' · ')||'侧栏缓存项目，仅读取本机已有会话。';
   $('projectGoal').value=active.goal;$('projectAuto').checked=active.auto;
   $('projectError').textContent='';dialog.showModal();
  };
@@ -248,7 +263,7 @@ async function projectMenu($){
   }catch{$('projectError').textContent='保存失败，请检查本地服务后重试'}
   finally{$('projectSave').disabled=false}
  };
- return {id:active.id,primary};
+ return {id:active.id,legacyId,cloud:active.cloud};
 }
 async function start(){
  const date=value=>new Date(value).toLocaleString('zh-CN',{hour12:false});
@@ -265,7 +280,7 @@ async function start(){
  if(!workspace)return;
  const suffix='?project='+workspace.id;
  const legacy='atlas.semantic.v1',key=legacy+'.'+workspace.id;
- if(workspace.id===workspace.primary&&!localStorage.getItem(legacy+'.owner')){
+ if(workspace.id===workspace.legacyId&&!localStorage.getItem(legacy+'.owner')){
   const old=localStorage.getItem(legacy);
   if(old&&!localStorage.getItem(key))localStorage.setItem(key,old);
   localStorage.setItem(legacy+'.owner',workspace.id);
@@ -305,6 +320,7 @@ async function start(){
   $('audit').textContent='已归类 '+reviewed.length+' / '+all.length+' 轮 · 原生 '+inline+' · 补录 '+(reviewed.length-inline);
   $('audit').title='原生指 Codex 最终回复中的结构化记录，补录指 Codex CLI 审阅记录。';
   $('status').textContent=data.items.length+' 个会话 · '+(data.errors.length?'读取失败 '+data.errors.join(', '):data.sync?.failed?'补录失败 '+data.sync.failed+' 轮':data.sync?.running?'Codex 正在审阅':data.sync?.waiting?(data.sync.auto?'待补录 ':'已暂停补录 ')+data.sync.waiting+' 轮':'监听中');
+  if(!data.items.length&&!data.errors.length)$('status').textContent=workspace.cloud?'侧栏缓存 · 本机没有可读取的对话':'暂无本地会话 · 监听中';
   if(data.sync?.failed)button($('status'),'重试',async()=>{
    const res=await fetch('/retry'+suffix,{method:'POST'});
    if(!res.ok)$('status').textContent='重试未成功，请检查本地服务';

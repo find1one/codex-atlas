@@ -4,6 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {zstdDecompressSync}=require('node:zlib');
 const config=require('./config');
 const {home,root:project}=config;
+const {sidebar}=require('./sidebar');
 const {registry,context,contains,norm}=require('./projects');
 function parse(text){
   const rows=[];
@@ -29,16 +30,17 @@ function indexer(base,root,settings=config){
   const folder=path.resolve(root,settings.reportFolder||'.');
   function scan(){
     const db=new DatabaseSync(path.join(base,'state_5.sqlite'),{readOnly:true});
-    let threads;
+    let threads,membership;
     try{
-      threads=db.prepare('SELECT id,cwd,name,rollout_path,source FROM threads').all();
+      if(settings.projectKey)membership=sidebar(db,settings);
+      threads=db.prepare('SELECT id,cwd,name,rollout_path,source'+(membership?.column||'')+' FROM threads').all();
     }finally{db.close()}
     const items=[],errors=[];
     for(const t of threads){
-      if(!t.cwd)continue;
-      const cwd=norm(t.cwd);
-      if((settings.recursive===false?cwd!==norm(root):!contains(root,cwd))||
-        /subagent/i.test(t.source)||settings.exclude.includes(t.id)||!/^[a-f0-9-]{36}$/i.test(t.id))continue;
+      if(membership){
+        if(membership.owner(t)!==settings.projectKey)continue;
+      }else if(!t.cwd||!contains(root,t.cwd)||/subagent/i.test(t.source)||
+        settings.exclude.includes(t.id)||!/^[a-f0-9-]{36}$/i.test(t.id))continue;
       try{
         let file=norm(t.rollout_path);
         if(!['sessions','archived_sessions'].some(d=>file.startsWith(norm(path.join(base,d))+path.sep)))throw Error('path');
@@ -96,7 +98,7 @@ function monitor({base,folder},notify,fail){
   }
   try{
     if(folder&&fs.existsSync(folder))watch(folder,true,/^[^\\/]+[\\/]README\.md$/i);
-    watch(base,false,/^(state_5\.sqlite(?:-wal)?|session_index\.jsonl)$/i);
+    watch(base,false,/^((?:state_5|\.codex-global-state)\.sqlite(?:-wal)?|session_index\.jsonl)$/i);
     for(const name of ['sessions','archived_sessions']){
       const dir=path.join(base,name);
       if(fs.existsSync(dir))watch(dir,true,/\.jsonl(?:\.zst)?$/i);
@@ -192,7 +194,7 @@ function serve(scan,port,live=false,settings=config,storage){
     try{
       const {pathname,searchParams}=new URL(req.url,'http://'+host);
       if(!post&&projects&&pathname==='/projects')return json(res,projects.discover());
-      const id=searchParams.get('project')??projects?.primary;
+      const id=searchParams.get('project')??(pathname==='/api'||pathname==='/events'||post?projects?.primary:null);
       if(post||pathname==='/events'||pathname==='/api'){
         if(projects&&!projects.get(id))projects.discover();
         if(projects&&!projects.get(id)){res.writeHead(404);return res.end()}

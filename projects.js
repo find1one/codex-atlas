@@ -1,51 +1,62 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
-const clean=s=>path.resolve(s.replace(/^\\\\\?\\/,''));
-const norm=s=>clean(s).toLowerCase();
-function contains(root,cwd){
- const relative=path.relative(norm(root),norm(cwd));
- return !relative||(!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep));
-}
+const {sidebar,norm,contains}=require('./sidebar');
 function registry(config,storage=path.join(__dirname,'.atlas')){
  const ids=new Map();
- const idFor=root=>crypto.createHash('sha256').update(JSON.stringify([norm(config.home),norm(root)])).digest('hex');
- const primary=idFor(config.root);
+ const hash=value=>crypto.createHash('sha256').update(JSON.stringify([norm(config.home),value])).digest('hex');
+ const original=hash(norm(config.root));
  const directory=id=>path.join(storage,'projects',id);
- function ensure(root){
-  const id=idFor(root);
-  if(!ids.has(id)){
-   const base=id===primary;
-   const file=path.join(directory(id),'settings.json');
-   const saved=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};
-   const settings={
-    id,root:clean(root),home:config.home,exclude:config.exclude,
-    name:saved.name||path.basename(clean(root))||clean(root),
-    goal:saved.goal??(base?config.goal:'记录项目目标、关键决策和验证结果。'),
-    auto:saved.auto??(base&&config.auto===true),
-    reportFolder:base?config.reportFolder:null,
-    recursive:base&&!!config.configured
-   };
-   ids.set(id,{settings,file,folder:base?storage:directory(id),primary:base});
-  }
-  return ids.get(id);
- }
- ensure(config.root);
+ const fileName=path.join(storage,'projects','bindings.json');
+ const bindings=fs.existsSync(fileName)?JSON.parse(fs.readFileSync(fileName,'utf8')):{};
+ let primary;
  function discover(){
-  const counts=new Map();
   const db=new DatabaseSync(path.join(config.home,'state_5.sqlite'),{readOnly:true});
+  const counts=new Map();
+  let list;
   try{
-   for(const t of db.prepare('SELECT id,cwd,source FROM threads').iterate()){
-    if(!t.cwd||!path.isAbsolute(t.cwd)||/subagent/i.test(t.source)||config.exclude.includes(t.id)||!/^[a-f0-9-]{36}$/i.test(t.id))continue;
-    const root=config.configured&&contains(config.root,t.cwd)?config.root:t.cwd;
-    const {id}=ensure(root).settings;
-    counts.set(id,(counts.get(id)||0)+1);
+   const {projects,owner,column}=sidebar(db,config);
+   list=projects;
+   for(const t of db.prepare('SELECT id,cwd,source'+column+' FROM threads').iterate()){
+    const key=owner(t);
+    if(key)counts.set(key,(counts.get(key)||0)+1);
    }
   }finally{db.close()}
-  const projects=[...ids.values()].map(({settings:{id,name,root,auto,goal}})=>({
-   id,name,root,auto,goal,count:counts.get(id)||0
-  })).sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
-  return {primary,projects};
+  const projects=[],known=new Set(Object.values(bindings));
+  let changed=false;
+  for(const p of list){
+   // Bind each old path-based cache once. Later root moves follow the native project ID.
+   const native=hash(['project',p.key]);
+   const mainRoot=p.roots.find(r=>norm(r)===norm(config.root));
+   const root=mainRoot||p.roots[0]||'';
+   if(!bindings[native]){
+    const previous=root&&hash(norm(root));
+    const unique=root&&list.filter(other=>other.roots.some(r=>norm(r)===norm(root))).length===1;
+    bindings[native]=unique&&!known.has(previous)?previous:native;
+    known.add(bindings[native]);changed=true;
+   }
+   const id=bindings[native],base=id===original;
+   const file=path.join(directory(id),'settings.json');
+   const saved=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};
+   const settings=ids.get(id)?.settings||{};
+   Object.assign(settings,{
+    id,root,home:config.home,exclude:config.exclude,projectKey:p.key,configured:config.configured,
+    name:saved.name||p.name||path.basename(root),
+    goal:saved.goal??(base?config.goal:'记录项目目标、关键决策和验证结果。'),
+    auto:saved.auto??(base&&config.auto===true),
+    reportFolder:base?config.reportFolder:null
+   });
+   ids.set(id,{settings,file,folder:base?storage:directory(id),primary:base});
+   projects.push({id,name:settings.name,root,roots:p.roots,cloud:!!p.cloud,auto:settings.auto,goal:settings.goal,count:counts.get(p.key)||0});
+  }
+  if(changed){
+   fs.mkdirSync(path.dirname(fileName),{recursive:true});
+   const tmp=fileName+'.'+process.pid+'.tmp';
+   fs.writeFileSync(tmp,JSON.stringify(bindings));fs.renameSync(tmp,fileName);
+  }
+  for(const id of ids.keys())if(!projects.some(p=>p.id===id))ids.delete(id);
+  primary=ids.has(original)?original:projects[0]?.id;
+  return {primary,legacy:ids.has(original)?original:null,projects};
  }
  function update(id,{name,goal,auto}){
   const entry=ids.get(id);
@@ -59,7 +70,7 @@ function registry(config,storage=path.join(__dirname,'.atlas')){
   Object.assign(entry.settings,next);
   return true;
  }
- return {primary,discover,update,get:id=>ids.get(id)};
+ return {get primary(){if(!primary)discover();return primary},discover,update,get:id=>ids.get(id)};
 }
 function context({settings,folder,primary}){
  const catalog=primary?require('./outline.json'):{groups:{},roots:[],goalSections:[],goalDefaults:{}};

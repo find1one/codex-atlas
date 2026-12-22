@@ -13,17 +13,40 @@ async function test(browser){
  let server;
  try{
   fs.mkdirSync(path.join(home,'sessions'));
-  db.exec('create table threads(id,cwd,name,rollout_path,source)');
+  db.exec('create table threads(id,cwd,name,rollout_path,source,project_id);create table projects(id,name,position);create table project_roots(project_id,position,path)');
+  for(const [i,[id,name,dirs]] of [
+    ['a','Alpha map',['alpha','extra']],['b','beta',['beta']],['n','Nested map',['beta/nested']]
+  ].entries()){
+   db.prepare('insert into projects values(?,?,?)').run(id,name,i);
+   dirs.forEach((d,j)=>db.prepare('insert into project_roots values(?,?,?)').run(id,j,path.join(home,d)));
+  }
   function add(relative,name,source='cli'){
    const file=path.join(home,'sessions',name+'.jsonl');
    const message=(role,text)=>JSON.stringify({type:'response_item',timestamp:'2026-01-01',payload:{type:'message',role,content:[{text}]}});
    fs.writeFileSync(file,message('user',name)+'\n'+message('assistant','Answer '+name+'\n项目记录｜阶段 > '+name+'｜已完成｜OK｜主线')+'\n');
-   db.prepare('insert into threads values(?,?,?,?,?)').run(crypto.randomUUID(),path.toNamespacedPath(path.join(home,relative)),name,file,source);
+   const id=crypto.randomUUID();
+   db.prepare('insert into threads values(?,?,?,?,?,?)').run(id,path.toNamespacedPath(path.join(home,relative)),name,file,source,name==='Alpha'?'a':null);
+   return id;
   }
-  add('alpha','Alpha');add('alpha/sub','Child');add('beta','Beta');add('beta/nested','Nested');add('agent','Hidden','subagent');
+  add('wrong','Alpha');add('extra/sub','Child');const moved=add('alpha','Beta');
+  add('temporary','Unassigned');
+  const ignored=add('alpha','NoProject');
+  const globalDb=new DatabaseSync(path.join(home,'.codex-global-state.sqlite'));
+  globalDb.exec('create table settings(key,value)');
+  const set=(key,value)=>globalDb.prepare('insert into settings values(?,?)').run(key,JSON.stringify(value));
+  set('app-server-project-id-by-legacy-project-id-by-host',{['local:'+home]:{legacy:'b'}});
+  set('thread-project-assignments',{[moved]:{projectId:'legacy'}});
+  set('projectless-thread-ids',[ignored]);
+  set('local-projects',{legacy:{id:'legacy',name:'beta',rootPaths:[path.join(home,'beta')],chatGptBacking:{accountId:'acct',projectId:'linked'}}});
+  set('chatgpt-sidebar-state-v2',{acct:{projects:[{id:'linked',name:'beta'},{id:'cloud',name:'Remote'}]}});
+  globalDb.close();
+  add('beta/nested','Nested');add('agent','Hidden','subagent');
   const reg=registry(config,storage);
   const {primary,projects}=reg.discover();
-  assert.equal(projects.length,3);
+  assert.deepEqual(projects.map(p=>p.name),['Alpha map','beta','Nested map','Remote']);
+  assert.equal(projects[0].roots.length,2);
+  assert.equal(projects[2].count,1);
+  assert.equal(projects[3].cloud,true);
   assert.equal(projects.find(p=>p.id===primary).count,2);
   const beta=projects.find(p=>p.name==='beta').id;
   const a=context(reg.get(primary)),b=context(reg.get(beta));
