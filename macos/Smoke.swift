@@ -2,6 +2,8 @@ import WebKit
 
 @MainActor
 func smoke(_ view: WKWebView) {
+    precondition(Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String == "Atlas.icns")
+    precondition(Bundle.main.image(forResource: "Atlas.icns")?.isValid == true)
     let work = CGRect(x: -1440, y: 30, width: 1440, height: 850)
     let plan = layout(host: work, work: work)!
     precondition(plan.host.maxX == plan.atlas.minX && plan.atlas.maxX == work.maxX)
@@ -11,6 +13,16 @@ func smoke(_ view: WKWebView) {
     let moved = layout(host: small, work: work)!
     precondition(moved.host.size == small.size && moved.host.maxX == moved.atlas.minX)
     precondition(layout(host: small.offsetBy(dx: -400, dy: 0), work: work)?.host.minX == -1100)
+    // A wide, offset window needs both a move and a resize, in separate updates.
+    let screen = CGRect(x: 0, y: 33, width: 1512, height: 879)
+    let original = CGRect(x: 11, y: 47, width: 1251, height: 720)
+    let dock = layout(host: original, work: screen)!
+    let movedOnly = nextFrame(from: original, to: dock.host)
+    precondition(movedOnly.origin == dock.host.origin && movedOnly.size == original.size)
+    let resized = nextFrame(from: movedOnly, to: layout(host: movedOnly, work: screen)!.host)
+    precondition(resized == dock.host && resized.maxX == dock.atlas.minX)
+    let returning = nextFrame(from: resized, to: original)
+    precondition(returning.size == resized.size && nextFrame(from: returning, to: original) == original)
     precondition(flipY(flipY(work, primaryHeight: 900), primaryHeight: 900) == work)
 
     Task {

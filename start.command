@@ -8,7 +8,7 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 24 ? 1 
 fi
 
 app=dist/Atlas.app
-for source in build-macos.sh macos/Info.plist macos/main.swift macos/Follow.swift; do
+for source in build-macos.sh macos/Info.plist macos/Atlas.icns macos/main.swift macos/Follow.swift; do
   if [[ ! -x "$app/Contents/MacOS/Atlas" || "$source" -nt "$app/Contents/MacOS/Atlas" ]]; then
     ./build-macos.sh
     break

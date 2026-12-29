@@ -73,8 +73,7 @@ final class Atlas: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let windows = menu("窗口")
         windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let item = windows.addItem(withTitle: "跟随 Codex / ChatGPT", action: #selector(Follow.toggle(_:)), keyEquivalent: "")
-        item.target = follow
+        windows.addItem(follow.menuItem)
         NSApp.mainMenu = bar
     }
 
@@ -112,6 +111,8 @@ final class Atlas: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
                 self.view.load(URLRequest(url: self.page))
                 #if SMOKE
                 smoke(self.view)
+                #else
+                self.follow.start()
                 #endif
             }
         }
@@ -155,9 +156,12 @@ final class Atlas: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
     func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        follow.prepareToQuit()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         stopping = true
-        follow.stop()
         input.fileHandleForWriting.closeFile()
     }
 }

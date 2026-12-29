@@ -30,60 +30,117 @@ private func frame(_ window: AXUIElement) -> CGRect? {
     return rect
 }
 
-private func place(_ window: AXUIElement, _ rect: CGRect) {
-    var target = rect
-    if let size = AXValueCreate(.cgSize, &target.size), let position = AXValueCreate(.cgPoint, &target.origin) {
-        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, size)
-        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+// Codex can cancel a resize if a move arrives during the same animation.
+// Change one attribute per tick, preserving the original frame across both steps.
+func nextFrame(from current: CGRect, to target: CGRect) -> CGRect {
+    current.origin == target.origin ? target : CGRect(origin: target.origin, size: current.size)
+}
+
+private func placeStep(_ window: AXUIElement, from current: CGRect, to target: CGRect) -> CGRect? {
+    var next = nextFrame(from: current, to: target)
+    if current.origin != next.origin {
+        guard let position = AXValueCreate(.cgPoint, &next.origin),
+              AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position) == .success else { return nil }
+    } else if current.size != next.size {
+        guard let size = AXValueCreate(.cgSize, &next.size),
+              AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, size) == .success else { return nil }
     }
+    return frame(window)
 }
 
 @MainActor
 final class Follow: NSObject {
     private let atlas: NSWindow
+    private static let title = "跟随 Codex / ChatGPT"
+    let menuItem = NSMenuItem(title: Follow.title, action: #selector(toggle), keyEquivalent: "")
     private var timer: Timer?
     private var host: AXUIElement?
-    private var adjustment: (before: CGRect, after: CGRect)?
-    private var independent: CGRect = .zero
+    private static let interval = 0.25
+    private var adjustment: (before: CGRect, after: CGRect, blocked: Bool)?
+    private var restoring = false
+    private var onRestored: (() -> Void)?
+    private var independent: CGRect?
     private var hidden = false
 
-    init(_ window: NSWindow) { atlas = window }
+    init(_ window: NSWindow) {
+        atlas = window
+        super.init()
+        menuItem.target = self
+    }
 
-    @objc func toggle(_ sender: NSMenuItem) {
-        if timer != nil {
-            stop()
-            sender.state = .off
-            return
-        }
+    @objc private func toggle() {
+        if timer == nil { start() } else { stop() }
+    }
+
+    func start() {
+        guard timer == nil else { return }
         let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        guard AXIsProcessTrustedWithOptions(prompt as CFDictionary) else { return }
+        if AXIsProcessTrustedWithOptions(prompt as CFDictionary) {
+            beginFollowing()
+        } else {
+            // Ask once. The user can keep using Atlas while granting access in Settings.
+            menuItem.state = .mixed
+            menuItem.title = Self.title + "（等待辅助功能授权）"
+            timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(checkPermission),
+                                         userInfo: nil, repeats: true)
+        }
+    }
+
+    @objc private func checkPermission() {
+        if AXIsProcessTrusted() { beginFollowing() }
+    }
+
+    private func beginFollowing() {
+        timer?.invalidate()
         independent = atlas.frame
-        sender.state = .on
-        timer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(update),
+        menuItem.title = Self.title
+        menuItem.state = .on
+        timer = Timer.scheduledTimer(timeInterval: Self.interval, target: self, selector: #selector(update),
                                      userInfo: nil, repeats: true)
         update()
     }
 
     private func restore() {
         // Don't undo a manual move or a resize made after docking.
-        if let host, let adjustment, frame(host) == adjustment.after {
-            place(host, adjustment.before)
+        if let host, let adjustment, frame(host) == adjustment.after,
+           let intermediate = placeStep(host, from: adjustment.after, to: adjustment.before),
+           intermediate != adjustment.before, intermediate == nextFrame(from: adjustment.after, to: adjustment.before) {
+            restoring = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.interval) {
+                if frame(host) == intermediate {
+                    _ = placeStep(host, from: intermediate, to: adjustment.before)
+                }
+                self.restoring = false
+                self.onRestored?()
+                self.onRestored = nil
+            }
         }
         adjustment = nil
         host = nil
         if hidden { atlas.orderFront(nil); hidden = false }
     }
 
-    func stop() {
+    private func stop() {
         guard let timer else { return }
         timer.invalidate()
         self.timer = nil
+        menuItem.title = Self.title
+        menuItem.state = .off
+        guard let independent else { return }
+        self.independent = nil
         restore()
         atlas.setFrame(independent, display: true)
     }
 
+    func prepareToQuit() -> NSApplication.TerminateReply {
+        stop()
+        guard restoring else { return .terminateNow }
+        onRestored = { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
     @objc private func update() {
-        guard NSEvent.pressedMouseButtons & 1 == 0, !atlas.styleMask.contains(.fullScreen),
+        guard !restoring, NSEvent.pressedMouseButtons & 1 == 0, !atlas.styleMask.contains(.fullScreen),
               let height = NSScreen.screens.first?.frame.height else { return }
         let apps = NSWorkspace.shared.runningApplications
         guard let app = apps.first(where: { $0.bundleIdentifier == "com.openai.codex" }) ??
@@ -92,8 +149,17 @@ final class Follow: NSObject {
         let element = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.15)
         if let main = attribute(element, kAXMainWindowAttribute), CFGetTypeID(main) == AXUIElementGetTypeID() {
-            if let host, !CFEqual(host, main) { restore() }
+            if let host, !CFEqual(host, main) { restore(); return }
             host = (main as! AXUIElement)
+        } else if host == nil {
+            // After unminimizing, Codex may expose its window list but no main or focused window.
+            // Never guess between multiple documents or move a dialog.
+            let windows = attribute(element, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            let candidates = windows.filter {
+                attribute($0, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole &&
+                attribute($0, kAXMinimizedAttribute) as? Bool == false
+            }
+            if candidates.count == 1 { host = candidates[0] }
         }
         guard let host, let current = frame(host) else { restore(); return }
         if app.isHidden || attribute(host, kAXMinimizedAttribute) as? Bool == true {
@@ -108,10 +174,9 @@ final class Follow: NSObject {
         if adjustment?.after != current { adjustment = nil }
         if plan.host != current {
             // Some hosts enforce a minimum size. Do not keep trying the same resize.
-            guard adjustment == nil else { return }
-            place(host, plan.host)
-            guard let actual = frame(host) else { return }
-            adjustment = (current, actual)
+            guard adjustment?.blocked != true else { return }
+            let actual = placeStep(host, from: current, to: plan.host) ?? current
+            adjustment = (adjustment?.before ?? current, actual, actual != nextFrame(from: current, to: plan.host))
             if actual != plan.host { return }
         }
         let next = flipY(plan.atlas, primaryHeight: height)

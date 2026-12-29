@@ -5,6 +5,7 @@
     <key>CFBundleIdentifier</key><string>com.find1one.codex-atlas</string>
     <key>CFBundleName</key><string>Codex Atlas</string>
     <key>CFBundleExecutable</key><string>Atlas</string>
+    <key>CFBundleIconFile</key><string>Atlas.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
