@@ -57,12 +57,17 @@ assert.deepEqual(parts.map(p=>p.answer),['第一段','第二段']);
 assert.equal(parts[0].source.k,0);
 assert.equal(parts[1].source,null);
 const dir=fs.mkdtempSync(path.join(__dirname,'fixture-')),root=path.join(dir,'project');
-const file=path.join(dir,'sessions','one.jsonl'),two=file+'.zst';
+const file=path.join(dir,'sessions','One.jsonl'),two=file+'.zst';
 fs.mkdirSync(path.dirname(file));
 const db=new DatabaseSync(path.join(dir,'state_5.sqlite'));
 db.exec('create table threads(id,cwd,name,rollout_path,source)');
 const insert=(p,dir=root,source='vscode')=>db.prepare('insert into threads values(?,?,?,?,?)').run(crypto.randomUUID(),dir,'demo',p,source);
 const msg=(s,role='user')=>JSON.stringify({type:'response_item',timestamp:new Date().toISOString(),payload:{type:'message',role,content:[{text:s}]}})+'\n';
+if(process.platform!=='win32'){
+ const {contains,norm}=require('./sidebar');
+ assert.equal(norm(file),file);
+ assert.equal(contains(root,path.join(dir,'Project')),false);
+}
 const scan=indexer(dir,root);
 let reads=0;
 const app=serve(Object.assign(()=>{reads++;return scan()},{base:dir}),0);

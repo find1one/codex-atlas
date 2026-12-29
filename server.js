@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {zstdDecompressSync}=require('node:zlib');
 const config=require('./config');
 const {home,root:project}=config;
-const {sidebar}=require('./sidebar');
+const {sidebar,clean}=require('./sidebar');
 const {registry,context,contains,norm}=require('./projects');
 function parse(text){
   const rows=[];
@@ -42,8 +42,8 @@ function indexer(base,root,settings=config){
       }else if(!t.cwd||!contains(root,t.cwd)||/subagent/i.test(t.source)||
         settings.exclude.includes(t.id)||!/^[a-f0-9-]{36}$/i.test(t.id))continue;
       try{
-        let file=norm(t.rollout_path);
-        if(!['sessions','archived_sessions'].some(d=>file.startsWith(norm(path.join(base,d))+path.sep)))throw Error('path');
+        let file=clean(t.rollout_path);
+        if(!['sessions','archived_sessions'].some(d=>contains(path.join(base,d),file)))throw Error('path');
         if(!fs.existsSync(file))file+='.zst';
         const stat=fs.statSync(file), sig=[file,stat.size,stat.mtimeMs].join('|');
         let entry=cache.get(t.id);
@@ -60,7 +60,7 @@ function indexer(base,root,settings=config){
     for(const t of items)for(const row of t.rows){
       if(!row.a.includes('visualize'))continue;
       const link=[...row.a.matchAll(/\]\(([^)\n]+\/README\.md)\)/gi)]
-        .map(x=>norm(x[1])).find(p=>path.dirname(path.dirname(p))===norm(folder));
+        .map(x=>clean(x[1])).find(p=>norm(path.dirname(path.dirname(p)))===norm(folder));
       if(link){row.report=path.basename(path.dirname(link));files.add(row.report)}
     }
     for(const name of files){
@@ -98,7 +98,7 @@ function monitor({base,folder},notify,fail){
   }
   try{
     if(folder&&fs.existsSync(folder))watch(folder,true,/^[^\\/]+[\\/]README\.md$/i);
-    watch(base,false,/^((?:state_5|\.codex-global-state)\.sqlite(?:-wal)?|session_index\.jsonl)$/i);
+    watch(base,false,/^((?:state_5|\.codex-global-state)\.sqlite(?:-wal)?|\.codex-global-state\.json|session_index\.jsonl)$/i);
     for(const name of ['sessions','archived_sessions']){
       const dir=path.join(base,name);
       if(fs.existsSync(dir))watch(dir,true,/\.jsonl(?:\.zst)?$/i);
@@ -239,7 +239,7 @@ if(require.main===module){
     app.on('error',()=>process.stdin.destroy());
   }
   const url='http://127.0.0.1:18746/';
-  const open=()=>require('node:child_process').spawn('explorer.exe',[url],{windowsHide:true});
+  const open=()=>require('node:child_process').spawn(process.platform==='darwin'?'/usr/bin/open':'explorer.exe',[url],{windowsHide:true});
   app.on('listening',()=>{
     console.log('Atlas: '+url+'   Ctrl+C to stop');
     if(process.argv.includes('--open'))open();
