@@ -1,6 +1,9 @@
 const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-browser-'));
-const browser=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-background-networking','--no-first-run','--no-default-browser-check','--disable-sync','--remote-debugging-pipe','--user-data-dir='+dir,'about:blank'],{windowsHide:true,stdio:['ignore','ignore','pipe','pipe','pipe']});
+const chrome=process.env.CHROME_PATH||(process.platform==='darwin'
+ ?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+ :'C:/Program Files/Google/Chrome/Application/chrome.exe');
+const browser=spawn(chrome,['--headless=new','--disable-background-networking','--no-first-run','--no-default-browser-check','--disable-sync','--remote-debugging-pipe','--user-data-dir='+dir,'about:blank'],{windowsHide:true,stdio:['ignore','ignore','pipe','pipe','pipe']});
 browser.stderr.resume();
 browser.once('close',()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}));
 const pending=new Map();let seq=0,buf='';

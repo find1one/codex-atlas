@@ -1,8 +1,9 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const {DatabaseSync}=require('node:sqlite');
-const clean=s=>path.resolve(s.replace(/^\\\\\?\\/,''));
-const norm=s=>clean(s).toLowerCase();
+const windows=process.platform==='win32';
+const clean=s=>path.resolve(windows?s.replace(/^\\\\\?\\/,''):s);
+const norm=s=>windows?clean(s).toLowerCase():clean(s);
 function contains(root,cwd){
  const relative=path.relative(norm(root),norm(cwd));
  return !relative||(!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep));

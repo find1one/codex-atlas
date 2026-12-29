@@ -268,9 +268,10 @@ async function projectMenu($){
 async function start(){
  const date=value=>new Date(value).toLocaleString('zh-CN',{hour12:false});
  const $=id=>document.getElementById(id);
- if(window.chrome?.webview){
+ const desktop=window.chrome?.webview||window.webkit?.messageHandlers?.atlas;
+ if(desktop){
   document.body.classList.add('desktop');
-  $('closeMap').onclick=()=>window.chrome.webview.postMessage('close');
+  $('closeMap').onclick=()=>desktop.postMessage('close');
   $('toggleTree').onclick=()=>{
    const hidden=document.body.classList.toggle('reading');
    $('toggleTree').textContent=hidden?'显示目录':'收起目录';
@@ -446,13 +447,13 @@ async function start(){
   const span=document.createElement('span');span.append(icon(i),state);$('legend').append(span);
   $('state').add(new Option(state,i));
  });
- const widthKey=window.chrome?.webview?'desktopWidth':'width';
+ const widthKey=desktop?'desktopWidth':'width';
  function resize(value){
   const width=prefs[widthKey]=Math.max(25,Math.min(58,value));
   document.documentElement.style.setProperty('--width',width+'%');
   $('divider').setAttribute('aria-valuenow',Math.round(width));
  }
- resize(prefs[widthKey]??(window.chrome?.webview?40:35));
+ resize(prefs[widthKey]??(desktop?40:35));
  $('divider').onpointerdown=e=>e.target.setPointerCapture(e.pointerId);
  $('divider').onpointermove=e=>{if(e.target.hasPointerCapture(e.pointerId))resize(100*e.clientX/innerWidth)};
  $('divider').onlostpointercapture=save;
