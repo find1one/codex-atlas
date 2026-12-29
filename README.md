@@ -4,7 +4,7 @@
 
 一个支持 Windows 和 macOS 的非官方桌面工具，把本地 Codex 对话按项目整理成可搜索的目录。左侧查看项目树和目标树，右侧阅读原始回复、表格、代码和数学公式。可从记录跳回 Codex 会话。
 
-此实验分支合并了三种界面与原有 macOS 窗口。原生窗口和跟随行为需要在 Mac 上验证。
+主分支包含原版目录、关系图和层级树三种界面。macOS 原生窗口和跟随功能仍需真机验证。
 
 ## 快速开始
 
@@ -15,7 +15,7 @@
 支持在本机编译，目标系统为 macOS 13 或更新版本。首次编译需要带 Swift 的 Xcode 命令行工具，可运行 `xcode-select --install` 安装。
 
 ```sh
-git clone --branch codex/macos-three-views https://github.com/find1one/codex-atlas.git
+git clone --branch main https://github.com/find1one/codex-atlas.git
 cd codex-atlas
 ./start.command
 ```
