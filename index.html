@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Codex Atlas · 会话地图</title>
+<title>Codex Atlas</title>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <style>
 *{box-sizing:border-box}
@@ -67,7 +67,7 @@ pre{font:15px/1.8 system-ui,"Microsoft YaHei",sans-serif;white-space:pre-wrap;ov
 mark{background:#674d1e;color:#ffe6a2}
 dialog{background:#202020;color:white;border:1px solid #414141;border-radius:15px;padding:20px;width:min(390px,95vw)}
 dialog::backdrop{background:#0008}dialog label{display:block;margin:12px 0}
-dialog input:not([type=checkbox]),dialog select{display:block;width:100%;margin-top:5px}
+dialog input:not([type=checkbox]):not([type=radio]),dialog select{display:block;width:100%;margin-top:5px}
 dialog footer{justify-content:flex-end}dialog button:last-child{background:#eee;color:#191919}
 @media(max-width:760px){body{height:auto}main{display:block}aside{max-height:49dvh;border-bottom:1px solid #444}#divider{display:none}header{gap:6px;padding:10px}header span{margin:0}article{min-height:70vh}#legend{padding:6px 12px}nav button,summary{min-height:36px}}
 :is(#answer,#outcome){font-size:15px;line-height:1.85;overflow-wrap:anywhere}
@@ -148,31 +148,85 @@ dialog footer{justify-content:flex-end}dialog button:last-child{background:#eee;
 #projectDialog textarea{width:100%;resize:vertical;background:#181818;color:inherit;border:1px solid #444;border-radius:8px;padding:8px;font:inherit}
 #projectRoot{overflow-wrap:anywhere;margin-top:6px}
 #projectError{color:#ffafa6}
+#forestBar{display:flex;gap:4px;padding:0 6px 6px;align-items:center}
+#forestBar select{min-width:0;flex:1}
+#forestBar>*{font-size:12px;padding:4px}
+#forestDialog{max-height:90dvh;overflow:auto}
+#resultList{max-height:36dvh;overflow:auto;border-block:1px solid #444;margin:8px 0}
+#resultList label{overflow-wrap:anywhere}
+#forestError{color:#ffafa6}
 #workspace #closeMap{font-size:19px;padding:0 7px}
 @media(min-width:761px){#workspace{width:min(44%,490px)}}
-</style>
+</style><link rel="stylesheet" href="map.css">
 <header><div id="workspace">
 <select id="projectPicker" aria-label="切换项目" disabled><option>读取项目…</option></select>
 <button id="refreshProjects" title="刷新 Codex 侧栏项目" aria-label="刷新项目">↻</button>
 <button id="projectSettings" disabled>项目设置</button>
 <button id="closeMap" aria-label="关闭地图" title="关闭地图">×</button></div>
+<select id="atlasView" aria-label="切换界面">
+<option value="outline">原版目录</option><option value="graph">关系图</option><option value="tree">层级树</option>
+</select>
 <input id="search" type="search" placeholder="搜索全部提问和回复" aria-label="搜索全部提问和回复"><span id="status">读取本地记录中…</span>
 <button id="toggleTree">收起目录</button></header>
 <dialog id="projectDialog"><form id="projectForm">
 <b>项目设置</b><small id="projectRoot"></small>
 <label>项目名称<input id="projectName" required maxlength="80"></label>
 <label>项目目标<textarea id="projectGoal" rows="5" required maxlength="4000"></textarea></label>
-<label><input id="projectAuto" type="checkbox"> 自动补审未归类的对话</label>
-<small>开启后，会通过 Codex CLI 将本项目的历史和新增对话、相关上下文及目标发送给模型，消耗额度。关闭后不再启动新批次。修改目标不会重写已归类的记录。</small>
+<fieldset id="ruleBox"><legend>建树规则</legend>
+<div class="ruleModes">
+<label><input type="radio" name="ruleMode" value="model" id="modelMode">模型决定</label>
+<label><input type="radio" name="ruleMode" value="explicit" id="explicitMode">我来指定</label></div>
+<small id="modelHint">沿用项目原有目录，由模型归纳新分支。自动补审关闭时仅读取已有结果。</small>
+<div id="ruleFields" hidden>
+<label>目录结构<textarea id="treeRules" rows="5" maxlength="8000" placeholder="课程一：定义、方法、为什么、改进&#10;课程二 > 例题 > 计算题"></textarea></label>
+<small>每行一个路径，用 &gt; 逐层细分。也可用冒号和顿号并列栏目。只有列出的路径可以接收成果。</small>
+<div class="ruleTools"><button id="sampleRules" type="button">填入两门课示例</button><button id="extractRules" type="button">从目标或首问提取</button></div>
+<pre id="rulePreview" aria-live="polite"></pre>
+<small>按填写顺序建树，保留空栏目。未匹配项可手动分配。开启自动补审会将目录发给模型，为历史和新增成果选择栏目，消耗额度。</small>
+</div></fieldset>
+<label><input id="projectAuto" type="checkbox"> 自动补审并归类历史和新增成果</label>
+<small>成果归类另按每批最多 32 项处理，包含会话标题、工作目录、问答摘录和成果摘要。已识别的结果会缓存。</small>
+<small>开启后，会通过 Codex CLI 将本项目的历史和新增对话、相关上下文及目标发送给模型，消耗额度。关闭后不再启动新批次。请保持本项目打开。每批最多 32 轮，整批完成后才更新归类数量。修改目标不会重写已归类的记录。</small>
 <small id="projectError" role="alert"></small>
 <footer><button id="projectCancel" type="button">取消</button><button id="projectSave">保存</button></footer>
 </form></dialog>
+<dialog id="forestDialog"><form id="forestForm">
+<b>管理子项目</b>
+<label>来源<select id="forestSource"></select></label>
+<input id="forestQuery" type="search" placeholder="查找路径、摘要或会话">
+<button type="button" id="checkResults">全选当前列表</button>
+<div id="resultList"></div>
+<label>移入已有或新子项目<input id="destination" maxlength="40" list="treeNames" placeholder="输入名称或选择已有子项目"></label>
+<datalist id="treeNames"></datalist>
+<small>勾选部分成果可拆分，同名目标会合并。公共知识可在各子项目中引用。恢复自动归类仅清除勾选项的手动归属。</small>
+<small id="forestError" role="alert"></small>
+<footer><button type="button" id="forestCancel">取消</button><button id="restoreTree">恢复自动归类</button><button id="moveResults">移入</button></footer>
+</form></dialog>
+
+<div id="pages">
+ <button id="atlasHome">项目树</button><button id="catalog">目录</button><button id="reader">正文</button>
+ <button id="backMap">← 返回树</button>
+</div>
+<dialog id="ruleInbox"><div class="bar"><b>按指定目录归类</b><button id="inboxClose">关闭</button></div>
+<label><input type="checkbox" id="onlyPending" checked>只看待归类</label>
+<input type="search" id="inboxQuery" placeholder="搜索记录或路径"><div id="inboxRows"></div></dialog>
+<section id="mapPage">
+<div id="ruleBar"><button id="ruleSetup">建树规则</button><button id="inboxButton" hidden></button></div>
+ <div id="trail"></div>
+ <div id="canvas"><div id="world"></div><div id="nodeTip" hidden></div></div>
+ <div id="controls"><select id="linksToggle" aria-label="关联显示"><option value="all">全部关联</option><option value="manual">仅手动</option><option value="none">隐藏关联</option></select><button id="allLevels">全部展开</button><button id="direction">→ 横向</button><button id="minus" aria-label="缩小">−</button><button id="fit">适应</button><button id="plus" aria-label="放大">＋</button><button id="expandMap" aria-label="切换专注模式" title="切换专注模式 · Esc 退出">⛶</button></div>
+</section>
+<dialog id="relations"><div class="bar"><b>节点关系</b><button id="dismiss">关闭</button></div>
+<h3 id="subject"></h3><small id="relationHelp"></small><div id="neighbors"></div>
+<form id="linkForm"><select id="kind" aria-label="关系类型"><option>关联</option><option>依赖</option><option>支持</option><option>反驳</option></select>
+<select id="targetNode" aria-label="目标节点" required></select><button>添加</button></form></dialog>
 <main>
 <aside><div class="tools">项目地图<button id="locate">→ 回到当前进度</button></div>
+<div id="forestBar"><select id="treePicker" aria-label="切换子项目" hidden></select><button id="manageTrees">管理子项目</button></div>
 <div class="modes"><button id="fullMode">完整树</button><button id="goalMode">目标树</button><button id="manageGoal" disabled>编辑目标树</button></div>
 <nav id="tree"></nav><small id="audit" title="包含原生记录和 Codex CLI 补审，可从全部对话查看对应来源。"></small><div id="legend"></div></aside>
 <div id="divider" role="separator" aria-label="调整左栏宽度" aria-orientation="vertical" tabindex="0"></div>
-<article id="view"><div id="switcher"><div id="topic"></div><button id="list" aria-expanded="false" aria-controls="results"></button><div id="results" hidden></div></div>
+<article id="view"><button id="readerLinks">节点关系</button><div id="switcher"><div id="topic"></div><button id="list" aria-expanded="false" aria-controls="results"></button><div id="results" hidden></div></div>
 <section id="overview"><div id="crumb" class="label"></div><h2 id="title"></h2><div id="brief" hidden><small id="briefLabel"></small><p id="briefText"></p></div></section>
 <section id="content"><div id="decision" hidden></div>
 <div id="outcome"></div><b id="answerLabel"></b><div id="answer"></div><div id="evidence"></div><div id="parts"></div><details id="context"><summary>查看原始提问与会话</summary><div id="meta" class="label"></div><pre id="question"></pre><div class="bar"><a id="open">在 Codex 打开会话 ↗</a><button id="prev">上一轮</button><button id="next">下一轮</button></div>
@@ -194,4 +248,4 @@ dialog footer{justify-content:flex-end}dialog button:last-child{background:#eee;
 <label>摘要<textarea rows="4" id="goalText"></textarea></label>
 <small>仅影响本浏览器的目标树。修改摘要后将保留手写版本。</small>
 <footer><button type="button" id="goalReset">恢复自动选择</button><button type="button" id="goalCancel">取消</button><button>保存</button></footer></form></dialog>
-<script src="vendor/markdown-it.min.js"></script><script src="vendor/katex/katex.min.js"></script><script src="app.js"></script></html>
+<script src="vendor/markdown-it.min.js"></script><script src="vendor/katex/katex.min.js"></script><script src="rules.js"></script><script src="map.js"></script><script src="app.js"></script></html>

@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
+const {parseTreeRules}=require('./rules');
 const {sidebar,norm,contains}=require('./sidebar');
 function registry(config,storage=path.join(__dirname,'.atlas')){
  const ids=new Map();
@@ -43,11 +44,13 @@ function registry(config,storage=path.join(__dirname,'.atlas')){
     id,root,home:config.home,exclude:config.exclude,projectKey:p.key,configured:config.configured,
     name:saved.name||p.name||path.basename(root),
     goal:saved.goal??(base?config.goal:'记录项目目标、关键决策和验证结果。'),
+    rulesChosen:!!saved.treeMode,treeMode:saved.treeMode||'model',treeRules:saved.treeRules||'',
+    rulePaths:saved.treeMode==='explicit'?parseTreeRules(saved.treeRules):null,
     auto:saved.auto??(base&&config.auto===true),
     reportFolder:base?config.reportFolder:null
    });
    ids.set(id,{settings,file,folder:base?storage:directory(id),primary:base});
-   projects.push({id,name:settings.name,root,roots:p.roots,cloud:!!p.cloud,auto:settings.auto,goal:settings.goal,count:counts.get(p.key)||0});
+   projects.push({id,name:settings.name,root,roots:p.roots,cloud:!!p.cloud,auto:settings.auto,rulesChosen:settings.rulesChosen,treeMode:settings.treeMode,treeRules:settings.treeRules,goal:settings.goal,count:counts.get(p.key)||0});
   }
   if(changed){
    fs.mkdirSync(path.dirname(fileName),{recursive:true});
@@ -58,16 +61,23 @@ function registry(config,storage=path.join(__dirname,'.atlas')){
   primary=ids.has(original)?original:projects[0]?.id;
   return {primary,legacy:ids.has(original)?original:null,projects};
  }
- function update(id,{name,goal,auto}){
+ function update(id,{name,goal,auto,treeMode,treeRules}){
   const entry=ids.get(id);
   if(!entry||typeof name!=='string'||!name.trim()||name.length>80||
      typeof goal!=='string'||!goal.trim()||goal.length>4000||typeof auto!=='boolean')return false;
-  const next={name:name.trim(),goal:goal.trim(),auto};
+  if(treeMode===undefined)treeMode=entry.settings.treeMode;
+  if(treeRules===undefined)treeRules=entry.settings.treeRules;
+  if(!['model','explicit'].includes(treeMode)||typeof treeRules!=='string'||treeRules.length>8000)return false;
+  let rulePaths=null;
+  if(treeMode==='explicit'){
+   try{rulePaths=parseTreeRules(treeRules)}catch{return false}
+  }
+  const next={name:name.trim(),goal:goal.trim(),auto,treeMode,treeRules};
   fs.mkdirSync(directory(id),{recursive:true});
   const tmp=entry.file+'.'+process.pid+'.tmp';
   fs.writeFileSync(tmp,JSON.stringify(next,null,2));
   fs.renameSync(tmp,entry.file);
-  Object.assign(entry.settings,next);
+  Object.assign(entry.settings,next,{rulePaths,rulesChosen:true});
   return true;
  }
  return {get primary(){if(!primary)discover();return primary},discover,update,get:id=>ids.get(id)};
@@ -76,6 +86,6 @@ function context({settings,folder,primary}){
  const catalog=primary?require('./outline.json'):{groups:{},roots:[],goalSections:[],goalDefaults:{}};
  const outline=require('./outline').createOutline(catalog);
  const review=require('./review').createReview(settings,folder,catalog,outline);
- return {project:settings,catalog,outline,review};
+ return {project:settings,catalog,outline,review,forest:require('./forest').classifier(review,settings)};
 }
 module.exports={registry,context,contains,norm};

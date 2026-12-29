@@ -23,7 +23,8 @@ async function test(browser){
   function add(relative,name,source='cli'){
    const file=path.join(home,'sessions',name+'.jsonl');
    const message=(role,text)=>JSON.stringify({type:'response_item',timestamp:'2026-01-01',payload:{type:'message',role,content:[{text}]}});
-   fs.writeFileSync(file,message('user',name)+'\n'+message('assistant','Answer '+name+'\n项目记录｜阶段 > '+name+'｜已完成｜OK｜主线')+'\n');
+   const extra=name==='Beta'?'\n项目记录｜阶段 > Beta｜已完成｜第二项｜主线':'';
+   fs.writeFileSync(file,message('user',name)+'\n'+message('assistant','Answer '+name+'\n项目记录｜阶段 > '+name+'｜已完成｜OK｜主线'+extra)+'\n');
    const id=crypto.randomUUID();
    db.prepare('insert into threads values(?,?,?,?,?,?)').run(id,path.toNamespacedPath(path.join(home,relative)),name,file,source,name==='Alpha'?'a':null);
    return id;
@@ -75,7 +76,17 @@ async function test(browser){
   assert.equal((await api(primary)).sync.auto,false);
   assert.equal(registry(config,storage).discover().projects.find(p=>p.id===beta).auto,true);
   await change(beta,{...settings,auto:false});
-  if(browser)await browser(url,primary,beta);
+  assert.equal((await change(beta,{...settings,treeMode:'explicit',treeRules:'课程一 > '})).status,400);
+  assert.equal((await change(beta,{...settings,treeMode:'custom'})).status,400);
+  const empty=projects.find(p=>p.name==='Remote').id;
+  const manual={name:'Remote',goal:'两门课',auto:false,treeMode:'explicit',treeRules:'课程一：定义、方法、为什么、改进\n课程二 > 公式'};
+  assert.equal((await change(empty,manual)).status,204);
+  const saved=registry(config,storage);
+  saved.discover();
+  assert.deepEqual(saved.get(empty).settings.rulePaths,(await api(empty)).sync.rulePaths);
+  assert.equal(saved.get(empty).settings.rulePaths.length,5);
+  assert.equal((await api(primary)).sync.rulePaths,null);
+  if(browser)await browser(url,primary,beta,empty);
   console.log('PASS: discovery, legacy scope, cache isolation, validation and settings');
  }finally{
   if(server){server.close();server.closeAllConnections()}

@@ -52,7 +52,7 @@ function indexer(base,root,settings=config){
           entry={sig,rows:parse((file.endsWith('.zst')?zstdDecompressSync(raw):raw).toString('utf8'))};
           cache.set(t.id,entry);
         }
-        if(entry.rows.length)items.push({id:t.id,name:t.name||entry.rows[0].q.replace(/^# Files[\s\S]*?## My request.*?\n/,'').slice(0,42)||'未命名会话',rows:entry.rows});
+        if(entry.rows.length)items.push({id:t.id,cwd:t.cwd,name:t.name||entry.rows[0].q.replace(/^# Files[\s\S]*?## My request.*?\n/,'').slice(0,42)||'未命名会话',rows:entry.rows});
       }catch{errors.push(t.id.slice(-8))}
     }
     const reports={};
@@ -205,7 +205,7 @@ function serve(scan,port,live=false,settings=config,storage){
           req.setEncoding('utf8');
           for await(const chunk of req){
             body+=chunk;
-            if(body.length>32000){res.writeHead(413);return res.end()}
+            if(body.length>64000){res.writeHead(413);return res.end()}
           }
           let ok=false;
           try{ok=projects.update(id,JSON.parse(body))}catch(err){if(!(err instanceof SyntaxError||err instanceof TypeError))throw err}
@@ -219,7 +219,7 @@ function serve(scan,port,live=false,settings=config,storage){
       }
       if(pathname==='/')req.url='/';
       const font=req.url.match(/^\/vendor\/katex\/fonts\/KaTeX_[A-Za-z0-9-]+\.(woff2?|ttf)$/);
-      if(!font&&!['/','/app.js','/vendor/markdown-it.min.js','/vendor/katex/katex.min.js','/vendor/katex/katex.min.css'].includes(req.url)){res.writeHead(404);return res.end()}
+      if(!font&&!['/','/app.js','/map.js','/rules.js','/map.css','/vendor/markdown-it.min.js','/vendor/katex/katex.min.js','/vendor/katex/katex.min.css'].includes(req.url)){res.writeHead(404);return res.end()}
       const type=req.url==='/'?'text/html':req.url.endsWith('.css')?'text/css':'text/javascript';
       res.setHeader('Content-Type',font?'font/'+font[1]:type+'; charset=utf-8');
       res.end(fs.readFileSync(path.join(__dirname,req.url==='/'?'index.html':req.url.slice(1))));

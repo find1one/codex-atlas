@@ -36,30 +36,42 @@ function align(item,db,paths=[]){
   quotes:Object.fromEntries(Object.entries(item.quotes||{}).map(([k,v])=>[canonical(k),v]))};
 }
 function queue(onChange,{review=require('./review'),project=require('./config'),catalog=require('./outline.json'),
- outline=require('./outline'),db=review.load(),execute=review.run,auto=project.auto,delay=3500}={}){
+ outline=require('./outline'),db=review.load(),execute=review.run,auto=project.auto,delay=3500,forest}={}){
+ let lastRules;
+ const treeFailures=new Set();
+ let unsorted=0,reason='',blocked=false;
  const waiting=new Map(),failed=new Set();
- let active=true,timer,running=false,closed=false,latest=[];
+ let active=true,timer,current=null,closed=false,latest=[];
  function schedule(){
-  if(!active||!auto||closed||running||timer||!waiting.size)return;
+  if(!active||!auto||closed||blocked||current||timer||(!waiting.size&&!unsorted))return;
   timer=setTimeout(async()=>{
    timer=null;
-   const batch=review.chunk([...waiting.values()]);
+   const sorting=!!unsorted;
+   const batch=sorting?forest.batch():review.chunk([...waiting.values()]);
    if(!batch.length)return;
-   running=true;
+   current={sorting,size:batch.length,startedAt:Date.now()};
    for(const m of batch)waiting.delete(m.key);
    try{
     onChange();
-    await execute(batch,latest,db);
+    if(sorting)await forest.run(batch);
+    else await execute(batch,latest,db);
    }catch(e){
     console.error('Codex review failed:',e.message);
-    for(const m of batch)failed.add(m.key);
+    blocked=['NO_CODEX','EACCES','EPERM','TIMEOUT'].includes(e.code)||e.message.startsWith('Codex exit ');
+    reason=({NO_CODEX:'找不到 Codex CLI，请检查安装',EACCES:'访问被拒绝',EPERM:'操作权限不足',TIMEOUT:'Codex 请求超过 10 分钟'})[e.code]||
+     (e.message.startsWith('Codex exit ')?'Codex 调用失败，退出码 '+e.message.split(' ')[2]:
+      e.code?'本地错误 '+e.code:'模型返回的结果不完整或格式不符');
+    for(const m of batch)if(sorting)treeFailures.add(m.id);else failed.add(m.key);
    }finally{
-    running=false;
+    current=null;
     if(!closed)onChange();
    }
   },delay);
  }
  function attach(data){
+  const rules=project.rulePaths;
+  const signature=JSON.stringify(rules);
+  if(signature!==lastRules){treeFailures.clear();lastRules=signature}
   latest=review.prepare(data.items);
   const map=new Map(data.items.map(t=>[t.id,t.rows]));
   waiting.clear();
@@ -73,9 +85,21 @@ function queue(onChange,{review=require('./review'),project=require('./config'),
    r.digest=m.key;r.review=item||null;
    if(!item&&!failed.has(m.key)&&(r.a||m.k<group.length-1||r.finished))waiting.set(m.key,m);
   }
+  unsorted=forest?.attach(latest,data.items,treeFailures)||0;
   schedule();
+  if(rules)for(const m of latest){
+   if(!m.review)continue;
+   const quotes={};
+   for(const e of m.review.entries){
+    const quote=m.review.quotes?.[e.path];
+    e.path=e.rulePath||'';
+    if(quote&&e.path)quotes[e.path]=quote;
+    delete e.rank;
+   }
+   m.review.quotes=quotes;
+  }
   const {goalSections,goalDefaults}=catalog;
-  data.sync={auto,running,failed:failed.size,waiting:waiting.size,goal:project.goal,goalSections,goalDefaults};
+  data.sync={auto,reason,blocked,running:!!current,current,failed:failed.size,treeFailures:treeFailures.size,unsorted,waiting:waiting.size,goal:project.goal,goalSections,goalDefaults,rulePaths:rules};
   return data;
  }
  function configure(enabled,visible){
@@ -83,6 +107,6 @@ function queue(onChange,{review=require('./review'),project=require('./config'),
   if(!active||!auto){clearTimeout(timer);timer=null}
   else schedule();
  }
- return {attach,configure,get running(){return running},close(){closed=true;clearTimeout(timer)},retry(){failed.clear();onChange()}};
+ return {attach,configure,get running(){return !!current},close(){closed=true;clearTimeout(timer)},retry(){failed.clear();treeFailures.clear();reason='';blocked=false;onChange()}};
 }
 module.exports={queue,inline,align};
